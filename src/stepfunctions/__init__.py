@@ -19,8 +19,9 @@ import sys
 __version__ = pkg_resources.require("stepfunctions")[0].version
 __useragent__ = "aws-step-functions-data-science-sdk-python"
 
-# disable logging.warning() from import packages
-logging.getLogger().setLevel(logging.ERROR)
+# Suppress noisy log output from stepfunctions' own dependencies without
+# touching the root logger, which would clobber the caller's log level.
+logging.getLogger('stepfunctions').setLevel(logging.ERROR)
 
 from stepfunctions import steps
 from stepfunctions import workflow
