@@ -13,6 +13,7 @@
 from __future__ import absolute_import
 
 import logging
+from copy import copy
 
 from enum import Enum
 
@@ -155,7 +156,8 @@ class TrainingStep(Task):
     def get_expected_model(self, model_name=None):
         """
             Build Sagemaker model representation of the expected trained model from the Training step. This can be passed
-            to the ModelStep to save the trained model in Sagemaker.
+            to the ModelStep to save the trained model in Sagemaker. The artifact path
+            is relative to the training result in the step's effective output.
             Args:
                 model_name (str, optional): Specify a model name. If not provided, training job name will be used as the model name.
             Returns:
@@ -169,6 +171,15 @@ class TrainingStep(Task):
         if self.estimator.environment:
             model.env = self.estimator.environment
         model.model_data = self.output()["ModelArtifacts"]["S3ModelArtifacts"]
+        result_path = self.fields.get(Field.ResultPath.value, '$')
+        output_path = self.fields.get(Field.OutputPath.value, '$')
+        if result_path and output_path and result_path.startswith((output_path + '.', output_path + '[')):
+            # ModelStep reads the output after OutputPath has selected its subtree.
+            # Leave the shared output placeholder relative to the training result.
+            prefix = '$' + result_path[len(output_path):]
+            model.model_data = copy(model.model_data)
+            model.model_data.json_str_template = prefix.replace('{', '{{').replace('}', '}}') + '{}'
+
         return model
 
     """
