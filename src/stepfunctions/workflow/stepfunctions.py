@@ -190,9 +190,14 @@ class Workflow(object):
         self.format_json = format_json
         self.state_machine_arn = state_machine_arn
 
-    def create(self):
+    def create(self, logging_configuration=None):
         """
         Creates the workflow on Step Functions.
+
+        Args:
+            logging_configuration (dict, optional): CloudWatch Logs settings in the
+                format accepted by the Step Functions client's ``loggingConfiguration`` parameter.
+                If omitted, the service default applies.
 
         Returns:
             str: The Amazon Resource Name (ARN) of the workflow created. If the workflow already existed, the ARN of the existing workflow is returned.
@@ -202,37 +207,43 @@ class Workflow(object):
             return self.state_machine_arn
 
         try:
-            self.state_machine_arn = self._create()
+            self.state_machine_arn = self._create(logging_configuration)
         except self.client.exceptions.StateMachineAlreadyExists as e:
             self.state_machine_arn = self._extract_state_machine_arn(e)
             logger.error("A workflow with the same name already exists on AWS Step Functions. To update a workflow, use Workflow.update().")
 
         return self.state_machine_arn
 
-    def _create(self):
-        response = self.client.create_state_machine(
+    def _create(self, logging_configuration=None):
+        params = dict(
             name=self.name,
             definition=self.definition.to_json(pretty=self.format_json),
             roleArn=self.role,
             tags=self.tags
         )
+        if logging_configuration is not None:
+            params['loggingConfiguration'] = logging_configuration
+        response = self.client.create_state_machine(**params)
         logger.info("Workflow created successfully on AWS Step Functions.")
         return response['stateMachineArn']
 
-    def update(self, definition=None, role=None):
+    def update(self, definition=None, role=None, logging_configuration=None):
         """
-        Updates an existing state machine by modifying its definition and/or role. Executions started immediately after calling this method may use the previous definition and role.
+        Updates the definition, role, or logging configuration of an existing state machine. Executions started immediately after calling this method may use the previous definition and role.
 
         Args:
             definition (State or Chain, optional): The `Amazon States Language <https://states-language.net/spec.html>`_ definition to update the workflow with. (default: None)
             role (str, optional): The Amazon Resource Name (ARN) of the IAM role to use for creating, managing, and running the workflow. (default: None)
+            logging_configuration (dict, optional): CloudWatch Logs settings in the
+                format accepted by the Step Functions client's ``loggingConfiguration`` parameter.
+                Omit this to leave logging unchanged, or pass ``{'level': 'OFF'}`` to disable it.
 
         Returns:
-            str: The state machine definition and/or role updated. If the update fails, None will be returned.
+            str: The Amazon Resource Name (ARN) of the updated workflow.
         """
 
-        if definition is None and role is None:
-            raise MissingRequiredParameter("A new definition and/or role must be provided to update an existing workflow.")
+        if definition is None and role is None and logging_configuration is None:
+            raise MissingRequiredParameter("A new definition, role, or logging configuration must be provided to update an existing workflow.")
 
         if self.state_machine_arn is None:
             raise WorkflowNotFound("Local workflow instance does not point to an existing workflow on AWS StepFunctions. Please consider using Workflow.create(...) to create a new workflow, or Workflow.attach(...) to attach the instance to an existing workflow on AWS Step Functions.")
@@ -251,11 +262,13 @@ class Workflow(object):
         if role:
             self.role = role
 
-        response = self.client.update_state_machine(
-            stateMachineArn=self.state_machine_arn,
-            definition=self.definition.to_json(pretty=self.format_json),
-            roleArn=self.role
-        )
+        params = {'stateMachineArn': self.state_machine_arn}
+        if definition is not None or role is not None:
+            params['definition'] = self.definition.to_json(pretty=self.format_json)
+            params['roleArn'] = self.role
+        if logging_configuration is not None:
+            params['loggingConfiguration'] = logging_configuration
+        self.client.update_state_machine(**params)
         logger.info("Workflow updated successfully on AWS Step Functions. All execute() calls will use the updated definition and role within a few seconds. ")
         return self.state_machine_arn
 

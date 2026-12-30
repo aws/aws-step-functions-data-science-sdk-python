@@ -71,6 +71,23 @@ def workflow(client):
 
 def test_workflow_creation(client, workflow):
     assert workflow.state_machine_arn == state_machine_arn
+    assert 'loggingConfiguration' not in client.create_state_machine.call_args[1]
+
+
+def test_workflow_creation_with_logging(client):
+    workflow = Workflow(name=state_machine_name, definition=definition, role=role_arn, client=client)
+    config = {'level': 'ERROR', 'includeExecutionData': False}
+    assert workflow.create(logging_configuration=config) == state_machine_arn
+    assert client.create_state_machine.call_args[1]['loggingConfiguration'] == config
+
+
+def test_workflow_update_only_logging(client, workflow):
+    client.update_state_machine = MagicMock()
+    config = {'level': 'OFF'}
+    assert workflow.update(logging_configuration=config) == state_machine_arn
+    client.update_state_machine.assert_called_once_with(
+        stateMachineArn=state_machine_arn, loggingConfiguration=config
+    )
 
 
 def test_workflow_creation_failure_duplicate_state_ids(client):
@@ -111,6 +128,7 @@ def test_workflow_update(client, workflow):
     new_definition = steps.Pass('HelloWorld')
     new_role = 'arn:aws:iam::1234567890:role/service-role/StepFunctionsRoleNew'
     assert workflow.update(definition=new_definition, role=new_role) == state_machine_arn
+    assert 'loggingConfiguration' not in client.update_state_machine.call_args[1]
 
 
 def test_attach_existing_workflow(client):
