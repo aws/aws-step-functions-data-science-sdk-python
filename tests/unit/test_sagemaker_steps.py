@@ -1045,6 +1045,27 @@ def test_transform_step_creation_with_placeholder(pca_transformer):
     }
 
 
+@pytest.mark.parametrize('result_path, output_path, prefix', [
+    ('$.TrainingStepResults', '$', '$.TrainingStepResults'),
+    ("$['jobs'][0]['training']", '$', "$['jobs'][0]['training']"),
+    ("$['job{1}']", '$', "$['job{1}']"),
+    ('$.jobs.training', '$.jobs', '$.training'),
+    ('$.training', '$.training', '$'),
+    ('$', '$', '$'),
+])
+@patch('botocore.client.BaseClient._make_api_call', new=mock_boto_api_call)
+@patch.object(boto3.session.Session, 'region_name', 'us-east-1')
+def test_expected_model_artifact_path(pca_estimator, result_path, output_path, prefix):
+    training = TrainingStep('Training', estimator=pca_estimator, job_name='TrainingJob',
+                            result_path=result_path, output_path=output_path)
+    model = ModelStep('Create model', model=training.get_expected_model(), model_name='pca-model')
+    container = model.to_dict()['Parameters']['PrimaryContainer']
+    assert container['ModelDataUrl.$'] == prefix + "['ModelArtifacts']['S3ModelArtifacts']"
+    assert training.output()['ModelArtifacts']['S3ModelArtifacts'].to_jsonpath() == (
+        "$['ModelArtifacts']['S3ModelArtifacts']"
+    )
+
+
 @patch('botocore.client.BaseClient._make_api_call', new=mock_boto_api_call)
 @patch.object(boto3.session.Session, 'region_name', 'us-east-1')
 def test_get_expected_model(pca_estimator):
